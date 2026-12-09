@@ -1,5 +1,5 @@
 // Service worker minimal: aplikasi tetap terbuka saat sinyal jelek. Data tidak disimpan di sini.
-const CACHE = 'kenangan-shell-v2';
+const CACHE = 'kenangan-shell-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'drive.js', 'config.js', 'manifest.webmanifest', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {

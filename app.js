@@ -32,7 +32,34 @@
   const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
   const fmtLong = (s) => { const d = parseIso(s); return `${HARI[d.getDay()]}, ${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()}`; };
-  const MOODS = ['senang', 'santai', 'seru', 'baper', 'capek'];
+  const MOODS = { senang: '😊', santai: '😌', seru: '🥳', baper: '🥰', romantis: '😍', lucu: '😂', kangen: '🥺', capek: '😴' };
+  const moodTxt = (m) => (m ? `${MOODS[m] || ''} ${m}`.trim() : '');
+
+  // ---------- tampilan (tema) — disimpan di perangkat ini ----------
+  const TAMPILAN_KEY = 'catatan-tampilan';
+  const PALET = [
+    ['kuning', 'Kuning', '#FFD43B'], ['pink', 'Pink', '#FF9EC4'], ['biru', 'Biru', '#7CC4FF'], ['hijau', 'Hijau', '#8EDB9A'],
+    ['ungu', 'Ungu', '#B9A2FF'], ['oranye', 'Oranye', '#FFAE5C'],
+    ['pelangi', 'Mejikuhibiniu', 'linear-gradient(90deg,#ff5d5d,#ffb54d,#ffe14d,#6bd66b,#4dc3ff,#7a6bff,#d86bff)'],
+  ];
+  const POLA = [['polos', 'Polos'], ['polkadot', 'Polkadot'], ['garis', 'Garis'], ['kotak', 'Buku'], ['hati', 'Hati'], ['bintang', 'Bintang'], ['konfeti', 'Konfeti']];
+  const tampilan = { palet: 'kuning', pola: 'polos', kalender: 'samping' };
+  try { Object.assign(tampilan, JSON.parse(localStorage.getItem(TAMPILAN_KEY) || '{}')); } catch (_) { /* pakai bawaan */ }
+  if (!PALET.some((x) => x[0] === tampilan.palet)) tampilan.palet = 'kuning';
+  if (!POLA.some((x) => x[0] === tampilan.pola)) tampilan.pola = 'polos';
+  if (!['samping', 'bawah'].includes(tampilan.kalender)) tampilan.kalender = 'samping';
+  function terapkanTampilan() {
+    document.documentElement.dataset.palet = tampilan.palet;
+    document.documentElement.dataset.pola = tampilan.pola;
+    const warna = (PALET.find((x) => x[0] === tampilan.palet) || PALET[0])[2];
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', warna.startsWith('#') ? warna : '#ffb54d');
+  }
+  function simpanTampilan() {
+    try { localStorage.setItem(TAMPILAN_KEY, JSON.stringify(tampilan)); } catch (_) { /* tidak wajib */ }
+    terapkanTampilan();
+  }
+  terapkanTampilan();
   const VIDEO_EXT = ['mp4', 'mov', 'webm', 'm4v'];
 
   const state = { month: new Date(), selected: iso(new Date()), query: '', scope: 'all', entries: [], syncing: false, placeSort: 'bintang', placeMin: 0, mood: '' };
@@ -106,7 +133,8 @@
   }
 
   // ---------- kerangka ----------
-  const ikon = (nama) => el('i', { class: 'ti ti-' + nama, 'aria-hidden': 'true' });
+  const ikon = (emoji) => el('span', { class: 'em', 'aria-hidden': 'true' }, emoji);
+
   // Tombol menu digambar langsung (bukan dari font ikon) supaya tetap muncul saat sinyal jelek.
   const garisMenu = () => {
     const ns = 'http://www.w3.org/2000/svg';
@@ -121,13 +149,14 @@
     return svg;
   };
 
-  // Popup di tengah layar (kalender, pencarian). Muncul membesar dengan sedikit memantul.
+  // Popup di tengah layar. Muncul membesar dengan sedikit memantul, dihiasi emoji yang melayang.
   let tutupPopup = null;
-  function popup(title, content) {
+  function popup(title, content, emoji = '✨', hias = ['✨', '💛', '⭐']) {
     if (tutupPopup) tutupPopup();
     const ov = el('div', { class: 'ov on', onclick: () => tutup() });
     const box = el('div', { class: 'pop', role: 'dialog', 'aria-label': title },
-      el('div', { class: 'pop-kepala' }, el('h2', {}, title), el('button', { class: 'ib', 'aria-label': 'Tutup', onclick: () => tutup() }, '✕')),
+      ...hias.map((h, i) => el('span', { class: 'hias h' + (i + 1), 'aria-hidden': 'true' }, h)),
+      el('div', { class: 'pop-kepala' }, el('h2', {}, el('span', { class: 'em goyang', 'aria-hidden': 'true' }, emoji), ' ', title), el('button', { class: 'ib', 'aria-label': 'Tutup', onclick: () => tutup() }, '✕')),
       content);
     const onkey = (e) => { if (e.key === 'Escape') tutup(); };
     function tutup() {
@@ -143,19 +172,31 @@
     return tutup;
   }
 
+  // Hujan konfeti emoji, dipakai saat catatan tersimpan.
+  function konfeti() {
+    const set = ['🎉', '💛', '✨', '💖', '⭐', '🌈'];
+    const wadah = el('div', { class: 'konfeti-wadah', 'aria-hidden': 'true' });
+    for (let i = 0; i < 26; i++) {
+      wadah.append(el('span', { class: 'konfeti', style: `left:${Math.round(Math.random() * 100)}%;animation-delay:${(Math.random() * 0.5).toFixed(2)}s;animation-duration:${(1.4 + Math.random() * 1.2).toFixed(2)}s;font-size:${16 + Math.round(Math.random() * 14)}px` }, set[i % set.length]));
+    }
+    document.body.append(wadah);
+    setTimeout(() => wadah.remove(), 3200);
+  }
+
   // Menu geser dari kanan.
   const chrome = (() => {
     const ov = el('div', { class: 'ov', onclick: () => tutupMenu() });
     const item = (icon, label, fn, attrs = {}) => el('button', { class: 'mi', onclick: () => { tutupMenu(); setTimeout(fn, 120); }, ...attrs }, ikon(icon), el('span', {}, label));
     const side = el('nav', { class: 'side', 'aria-label': 'Menu' },
-      item('calendar', 'Kalender', () => showCalendarPopup()),
-      item('search', 'Cari', () => showSearchPopup()),
-      item('sparkles', 'Fun fact tentang dia', () => showFunFacts()),
-      item('map-pin', 'Tempat dan rating', () => showPlaces()),
-      item('tag', 'Tag dan mood', () => showTags()),
+      item('📅', 'Kalender', () => showCalendarPopup()),
+      item('🔍', 'Cari', () => showSearchPopup()),
+      item('✨', 'Fun fact tentang dia', () => showFunFacts()),
+      item('📍', 'Tempat dan rating', () => showPlaces()),
+      item('🏷️', 'Tag dan mood', () => showTags()),
+      item('🎨', 'Tampilan', () => showTampilanPopup()),
       el('div', { class: 'garis' }),
-      item('refresh', 'Segarkan', () => sync(true), { id: 'segarkan' }),
-      item('logout', 'Keluar', async () => { if (confirm('Keluar dari Google Drive di HP ini? Data di Drive tetap aman.')) { await Drive.signOut(); state.entries = []; showStart(); } }));
+      item('🔄', 'Segarkan', () => sync(true), { id: 'segarkan' }),
+      item('🚪', 'Keluar', async () => { if (confirm('Keluar dari Google Drive di HP ini? Data di Drive tetap aman.')) { await Drive.signOut(); state.entries = []; showStart(); } }));
     side.querySelectorAll('.mi').forEach((b, i) => b.style.transitionDelay = (0.05 + i * 0.05) + 's');
     document.body.append(ov, side);
     function tutupMenu() { side.classList.remove('on'); ov.classList.remove('on'); }
@@ -242,7 +283,7 @@
     return el('button', { class: 'item', onclick: () => showDetail(e.id) }, thumb,
       el('div', {},
         el('div', { class: 'judul' }, e.judul),
-        el('div', { class: 'sub' }, [e.lokasi, e.rating ? '★'.repeat(e.rating) : '', e.mood].filter(Boolean).join(' · '))));
+        el('div', { class: 'sub' }, [e.lokasi, e.rating ? '★'.repeat(e.rating) : '', moodTxt(e.mood)].filter(Boolean).join(' · '))));
   }
 
   // Sel tanggal. Tanggal yang punya foto menampilkan foto kecilnya.
@@ -260,13 +301,13 @@
       const btn = el('button', {
         class: ['tgl', list ? 'ada' : '', cover ? 'foto' : '', key === today ? 'hariini' : '', key === selected ? 'dipilih' : ''].join(' '),
         'aria-label': fmtLong(key) + (list ? ', ada catatan' : ''), onclick: () => onpick(key),
-      }, el('span', { class: 'no' }, d));
+      }, el('span', { class: 'no' }, d), (() => { const mo = list && list.map((x) => x.mood).find(Boolean); return mo ? el('span', { class: 'mood-em', 'aria-hidden': 'true' }, MOODS[mo] || '') : null; })());
       if (cover) loadImage(cover.id).then((url) => { if (url && btn.isConnected) btn.prepend(el('img', { class: 'tgl-foto', src: url, alt: '' })); });
       cells.push(btn);
     }
     return cells;
   }
-  const indexByDate = (ym) => { const o = {}; for (const e of state.entries) if (e.tanggal.startsWith(ym + '-')) (o[e.tanggal] ||= []).push(e); return o; };
+  const indexByDate = () => { const o = {}; for (const e of state.entries) (o[e.tanggal] ||= []).push(e); return o; };
 
   function showCalendarPopup() {
     let mo = new Date(state.month.getFullYear(), state.month.getMonth(), 1);
@@ -281,36 +322,98 @@
           el('h3', { style: 'font-size:18px;font-weight:800' }, `${BULAN[m]} ${y}`),
           el('button', { class: 'btn kecil', 'aria-label': 'Bulan berikutnya', onclick: () => geser(1) }, '›')),
         el('div', { class: 'hari' }, ['S', 'S', 'R', 'K', 'J', 'S', 'M'].map((h) => el('span', {}, h))),
-        el('div', { class: 'grid' }, monthCells(y, m, indexByDate(`${y}-${pad(m + 1)}`), (key) => { state.selected = key; state.month = new Date(y, m, 1); tutup(); showCalendar(); }, state.selected)),
+        el('div', { class: 'grid' }, monthCells(y, m, indexByDate(), (key) => { state.selected = key; state.month = new Date(y, m, 1); tutup(); showCalendar(); }, state.selected)),
         el('p', { class: 'label', style: 'margin:12px 0 0' }, 'Ketuk tanggal untuk melihat catatannya.'));
     };
     draw();
-    tutup = popup('Kalender', box);
+    tutup = popup('Kalender', box, '📅', ['💛', '✨', '🌼']);
   }
 
   function showSearchPopup() {
     const input = el('input', { type: 'search', 'aria-label': 'Cari kenangan', placeholder: 'Cari topik atau tempat', value: state.query });
     let tutup;
-    const form = el('form', { class: 'cari', onsubmit: (e) => { e.preventDefault(); state.query = input.value.trim(); if (state.query) { tutup(); showSearch(); } } }, ikon('search'), input);
-    tutup = popup('Cari', el('div', {}, form, el('p', { class: 'label', style: 'margin:10px 2px 0' }, 'Contoh: deeptalk, kesukaan, Jakarta.')));
+    const cari = (q) => { state.query = q.trim(); if (state.query) { tutup(); showSearch(); } };
+    const form = el('form', { class: 'cari', onsubmit: (e) => { e.preventDefault(); cari(input.value); } }, ikon('🔍'), input);
+    const tags = new Map();
+    for (const e of state.entries) for (const t of e.tags || []) tags.set(t, (tags.get(t) || 0) + 1);
+    const top = [...tags].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => t);
+    tutup = popup('Cari', el('div', {}, form,
+      top.length
+        ? el('div', { style: 'margin-top:12px' }, el('div', { class: 'label' }, 'Sering muncul'), el('div', { class: 'chips', style: 'margin-top:6px' }, top.map((t) => el('button', { type: 'button', class: 'chip', style: 'border:0;cursor:pointer', onclick: () => cari(t) }, '#' + t))))
+        : el('p', { class: 'label', style: 'margin:10px 2px 0' }, 'Contoh: deeptalk, kesukaan, Jakarta.')), '🔍', ['💭', '✨', '💛']);
     setTimeout(() => input.focus(), 350);
+  }
+
+  function showTampilanPopup() {
+    const box = el('div', { class: 'kolom' });
+    const draw = () => {
+      box.replaceChildren(
+        el('div', {}, el('div', { class: 'label' }, 'Warna'),
+          el('div', { class: 'swatch-baris' }, PALET.map(([k, nama, w]) => el('button', { type: 'button', class: 'swatch' + (tampilan.palet === k ? ' on' : ''), style: `background:${w}`, 'aria-label': 'Warna ' + nama, 'aria-pressed': String(tampilan.palet === k), onclick: () => { tampilan.palet = k; simpanTampilan(); draw(); } }))),
+          el('div', { class: 'label', style: 'margin-top:6px' }, (PALET.find((x) => x[0] === tampilan.palet) || PALET[0])[1])),
+        el('div', {}, el('div', { class: 'label' }, 'Latar'),
+          el('div', { class: 'pola-baris' }, POLA.map(([k, nama]) => el('button', { type: 'button', class: 'pola-pil' + (tampilan.pola === k ? ' on' : ''), 'aria-label': 'Latar ' + nama, 'aria-pressed': String(tampilan.pola === k), onclick: () => { tampilan.pola = k; simpanTampilan(); draw(); } },
+            el('span', { class: 'pola-contoh', 'data-pola': k }), nama)))),
+        el('div', {}, el('div', { class: 'label' }, 'Kalender'),
+          el('div', { class: 'baris-chip', style: 'margin-top:6px' },
+            el('button', { type: 'button', class: 'btn kecil', 'aria-pressed': String(tampilan.kalender === 'samping'), onclick: () => { tampilan.kalender = 'samping'; simpanTampilan(); draw(); } }, '↔️ Geser ke samping'),
+            el('button', { type: 'button', class: 'btn kecil', 'aria-pressed': String(tampilan.kalender === 'bawah'), onclick: () => { tampilan.kalender = 'bawah'; simpanTampilan(); draw(); } }, '↕️ Gulir ke bawah'))),
+        el('p', { class: 'label' }, 'Pilihan ini tersimpan di HP ini saja. HP satunya bisa punya tema sendiri.'));
+    };
+    draw();
+    popup('Tampilan', box, '🎨', ['🌈', '✨', '💖']);
+    // kalender di belakang popup ikut berubah saat mode diganti
+    box.addEventListener('click', () => { if (current === showCalendar) { animate = false; try { showCalendar(); } finally { animate = true; } } });
   }
 
   function showCalendar() {
     current = showCalendar;
-    const y = state.month.getFullYear(), m = state.month.getMonth();
-    const ym = `${y}-${pad(m + 1)}`;
-    const byDate = indexByDate(ym);
-    const cells = monthCells(y, m, byDate, (key) => { state.selected = key; showCalendar(); }, state.selected);
-    const geser = (n) => { state.month = new Date(y, m + n, 1); showCalendar(); };
-    const kiri = el('div', { class: 'card', style: 'flex:1 1 320px' },
-      el('div', { class: 'hdr-bulan' },
-        el('button', { class: 'btn kecil', 'aria-label': 'Bulan sebelumnya', onclick: () => geser(-1) }, '‹'),
-        el('h2', {}, `${BULAN[m]} ${y}`),
-        el('button', { class: 'btn kecil', 'aria-label': 'Bulan berikutnya', onclick: () => geser(1) }, '›')),
-      el('div', { class: 'hari' }, ['S', 'S', 'R', 'K', 'J', 'S', 'M'].map((h) => el('span', {}, h))),
-      el('div', { class: 'grid' }, cells),
-      el('p', { class: 'label', style: 'margin:12px 0 0' }, 'Tanggal dengan foto menampilkan foto kecilnya.'));
+    const byDate = indexByDate();
+    // Rentang bulan: dari catatan paling lama (atau 5 bulan ke belakang) sampai 2 bulan ke depan.
+    const first = state.entries.reduce((mn, e) => (e.tanggal < mn ? e.tanggal : mn), '9999-99');
+    const cur = new Date(state.month.getFullYear(), state.month.getMonth(), 1);
+    const nowM = new Date(); nowM.setDate(1);
+    let start = new Date(cur.getFullYear(), cur.getMonth() - 5, 1);
+    if (first !== '9999-99') { const f = parseIso(first); const fm = new Date(f.getFullYear(), f.getMonth(), 1); if (fm < start) start = fm; }
+    const endIdx = Math.max(nowM.getFullYear() * 12 + nowM.getMonth() + 2, cur.getFullYear() * 12 + cur.getMonth());
+    const end = new Date(Math.floor(endIdx / 12), endIdx % 12, 1);
+    const months = [];
+    for (let d = new Date(start); d <= end && months.length < 60; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(d);
+    const mode = tampilan.kalender;
+    const wrap = el('div', { class: 'kal-wrap ' + mode });
+    const geserBy = (n) => wrap.scrollBy({ left: n * wrap.clientWidth, behavior: 'smooth' });
+    for (const d of months) {
+      const y = d.getFullYear(), m = d.getMonth();
+      wrap.append(el('section', { class: 'bulan', 'data-ym': `${y}-${pad(m + 1)}` },
+        el('div', { class: 'hdr-bulan' },
+          mode === 'samping' ? el('button', { class: 'btn kecil', 'aria-label': 'Bulan sebelumnya', onclick: () => geserBy(-1) }, '‹') : el('span', {}),
+          el('h2', {}, `${BULAN[m]} ${y}`),
+          mode === 'samping' ? el('button', { class: 'btn kecil', 'aria-label': 'Bulan berikutnya', onclick: () => geserBy(1) }, '›') : el('span', {})),
+        el('div', { class: 'hari' }, ['S', 'S', 'R', 'K', 'J', 'S', 'M'].map((h) => el('span', {}, h))),
+        el('div', { class: 'grid' }, monthCells(y, m, byDate, (key) => { state.selected = key; state.month = new Date(y, m, 1); showCalendar(); }, state.selected))));
+    }
+    // posisikan ke bulan yang aktif, dan ingat bulan yang sedang terlihat
+    requestAnimationFrame(() => {
+      const target = wrap.querySelector(`[data-ym="${cur.getFullYear()}-${pad(cur.getMonth() + 1)}"]`);
+      if (target) { if (mode === 'samping') wrap.scrollLeft = target.offsetLeft; else wrap.scrollTop = target.offsetTop; }
+    });
+    let t = 0;
+    wrap.addEventListener('scroll', () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        if (!wrap.isConnected || !wrap.clientWidth) return;  // halaman sudah diganti
+        const kids = [...wrap.children];
+        const pos = mode === 'samping' ? wrap.scrollLeft : wrap.scrollTop;
+        const hit = kids.reduce((best, k) => (Math.abs((mode === 'samping' ? k.offsetLeft : k.offsetTop) - pos) < Math.abs((mode === 'samping' ? best.offsetLeft : best.offsetTop) - pos) ? k : best), kids[0]);
+        if (hit) { const [yy, mm] = hit.dataset.ym.split('-').map(Number); state.month = new Date(yy, mm - 1, 1); }
+      }, 150);
+    });
+    const kiri = el('div', { class: 'card', style: 'flex:1 1 320px;min-width:0' },
+      el('div', { class: 'baris-chip', style: 'margin-bottom:10px' },
+        el('button', { class: 'btn kecil', 'aria-pressed': String(mode === 'samping'), onclick: () => { tampilan.kalender = 'samping'; simpanTampilan(); showCalendar(); } }, '↔️ Samping'),
+        el('button', { class: 'btn kecil', 'aria-pressed': String(mode === 'bawah'), onclick: () => { tampilan.kalender = 'bawah'; simpanTampilan(); showCalendar(); } }, '↕️ Bawah')),
+      wrap,
+      el('p', { class: 'label', style: 'margin:12px 0 0' }, 'Tanggal dengan foto menampilkan foto kecilnya, dan emoji menunjukkan mood hari itu.'));
 
     const dayEntries = byDate[state.selected] || [];
     const lalu = state.entries.filter((e) => e.tanggal.slice(5) === state.selected.slice(5) && e.tanggal < state.selected)
@@ -377,7 +480,7 @@
     shell(el('div', { class: 'kolom' },
       el('div', {}, el('button', { class: 'btn kecil', onclick: kembali }, '‹ Kembali')),
       el('div', { class: 'card kolom' },
-        el('div', { class: 'label' }, fmtLong(e.tanggal) + (e.mood ? ` · ${e.mood}` : '')),
+        el('div', { class: 'label' }, fmtLong(e.tanggal) + (e.mood ? ` · ${moodTxt(e.mood)}` : '')),
         el('h2', { class: 'judul-besar' }, e.judul),
         e.lokasi && el('div', { class: 'sub' }, e.lokasi),
         (e.media || []).length > 0 && el('div', { class: 'media' }, e.media.map(mediaFigure)),
@@ -439,6 +542,15 @@
     const hasilGeo = el('div', { class: 'hasil' });
     const infoKoordinat = el('div', { class: 'label' }, lat != null ? 'Titik lokasi tersimpan.' : 'Ketik nama tempat, lalu pilih dari daftar.');
 
+    // Mood dipilih lewat emoji. Emoji yang dipilih membesar dan memantul.
+    f.mood = el('input', { type: 'hidden', id: 'f-mood', value: e.mood || '' });
+    const moodBox = el('div', { class: 'mood-baris', role: 'group', 'aria-label': 'Mood' });
+    const moodBesar = el('div', { class: 'mood-besar', 'aria-live': 'polite' });
+    const drawMood = (bounce) => {
+      moodBox.replaceChildren(...Object.entries(MOODS).map(([k, em]) => el('button', { type: 'button', class: 'mood-pil' + (f.mood.value === k ? ' on' : ''), 'aria-label': 'Mood ' + k, 'aria-pressed': String(f.mood.value === k),
+        onclick: () => { f.mood.value = f.mood.value === k ? '' : k; drawMood(true); } }, el('span', { class: 'mood-emoji' }, em), el('span', { class: 'mood-nama' }, k))));
+      moodBesar.replaceChildren(f.mood.value ? el('span', { class: 'mood-emoji-besar' + (bounce ? ' loncat' : '') }, MOODS[f.mood.value] || '') : '');
+    };
     const starBox = el('div', { class: 'bintang', role: 'group', 'aria-label': 'Rating tempat' });
     const drawStars = () => starBox.replaceChildren(...[1, 2, 3, 4, 5].map((n) =>
       el('button', { type: 'button', class: n <= (rating || 0) ? '' : 'mati', 'aria-label': `${n} bintang`, 'aria-pressed': String(n <= (rating || 0)), onclick: () => { rating = rating === n ? null : n; drawStars(); } }, '★')));
@@ -472,7 +584,7 @@
             lat = parseFloat(p.lat); lng = parseFloat(p.lon); dipilih = nama;
             f.lokasi.value = nama; f.alamat.value = alamat;
             infoKoordinat.textContent = 'Titik lokasi tersimpan.'; hasilGeo.replaceChildren();
-          } }, ikon('map-pin'), el('div', {}, el('div', { class: 'judul' }, nama), el('div', { class: 'sub' }, alamat)));
+          } }, ikon('📍'), el('div', {}, el('div', { class: 'judul' }, nama), el('div', { class: 'sub' }, alamat)));
         }) : [el('div', { class: 'kosong-teks' }, 'Tempat tidak ketemu. Kamu tetap bisa mengetik nama dan alamat sendiri.')]));
       } catch (_) { if (my === seq) hasilGeo.replaceChildren(el('div', { class: 'pesan' }, 'Pencarian tempat gagal. Kamu tetap bisa simpan tanpa titik lokasi.')); }
     };
@@ -523,6 +635,7 @@
         for (const it of lama) if (it.hapus) { try { await Drive.trash(it.m.id); } catch (_) { /* biarkan */ } }
         state.selected = saved.tanggal;
         showDetail(saved.id);
+        konfeti();
       } catch (x) {
         for (const u of uploaded) { try { await Drive.trash(u.id); } catch (_) { /* biarkan */ } }
         submit.disabled = false; progres.textContent = '';
@@ -534,7 +647,8 @@
       }
     } },
       el('h2', { class: 'judul-besar' }, entry ? 'Ubah catatan' : 'Catatan baru'),
-      el('div', { class: 'dua' }, field('tanggal', 'Tanggal', { type: 'date', required: true }), field('mood', 'Mood', {}, 'select')),
+      field('tanggal', 'Tanggal', { type: 'date', required: true }),
+      el('div', {}, el('div', { class: 'label' }, 'Mood hari ini'), moodBox, moodBesar),
       field('judul', 'Judul', { required: true, maxlength: '200', placeholder: 'Ngopi dan jalan sore' }),
       field('lokasi', 'Tempat', { maxlength: '200', placeholder: 'Ketik nama tempat, misalnya Meatlove', autocomplete: 'off', oninput: () => { if (dipilih !== null && f.lokasi.value.trim() !== dipilih) { lat = null; lng = null; dipilih = null; infoKoordinat.textContent = 'Pilih dari daftar supaya titiknya tersimpan.'; } clearTimeout(timer); timer = setTimeout(cariTempat, 650); }, onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(timer); cariTempat(); } } }),
       hasilGeo,
@@ -553,8 +667,7 @@
       el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, submit,
         el('button', { class: 'btn', type: 'button', onclick: () => (entry ? showDetail(entry.id) : showCalendar()) }, 'Batal')));
 
-    f.mood.append(el('option', { value: '' }, 'Tanpa mood'), ...MOODS.map((m) => el('option', { value: m }, m)));
-    f.mood.value = e.mood || '';
+    drawMood(false);
     f.tanggal.value = e.tanggal;
     shell(form);
   }
@@ -640,7 +753,7 @@
       el('div', { class: 'card kolom' },
         el('div', { class: 'label' }, 'Mood'),
         moods.size
-          ? el('div', { class: 'baris-chip' }, [...moods].sort((a, b) => b[1] - a[1]).map(([mo, n]) => el('button', { class: 'btn kecil', 'aria-pressed': String(state.mood === mo), onclick: () => { state.mood = state.mood === mo ? '' : mo; showTags(); } }, `${mo} · ${n}`)))
+          ? el('div', { class: 'baris-chip' }, [...moods].sort((a, b) => b[1] - a[1]).map(([mo, n]) => el('button', { class: 'btn kecil', 'aria-pressed': String(state.mood === mo), onclick: () => { state.mood = state.mood === mo ? '' : mo; showTags(); } }, `${moodTxt(mo)} · ${n}`)))
           : el('div', { class: 'kosong-teks' }, 'Belum ada mood.'),
         withMood.length > 0 && el('div', { class: 'hasil' }, withMood.map(entryItem)))));
   }
