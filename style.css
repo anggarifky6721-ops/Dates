@@ -18,7 +18,7 @@ h1,h2,h3{margin:0}
 .btn.kecil{min-height:36px;padding:0 12px;font-size:13px}
 .btn.bahaya{border-color:#8a2b00;color:#8a2b00}
 .btn[aria-pressed="true"]{background:var(--soft)}
-.cari{flex:1 1 300px;max-width:480px;display:flex;align-items:center;gap:10px;background:var(--krem);border:2px solid var(--tinta);border-radius:14px;padding:0 14px;min-height:46px}
+.cari{width:100%;display:flex;align-items:center;gap:10px;background:var(--krem);border:2px solid var(--tinta);border-radius:14px;padding:0 14px;min-height:46px}
 .cari input{flex:1;border:0;background:transparent;outline:none;min-width:0}
 .card{background:var(--krem);border:2px solid var(--tinta);border-radius:20px;padding:20px}
 .card.putus{border-style:dashed}
@@ -31,7 +31,11 @@ h1,h2,h3{margin:0}
 .hdr-bulan h2{font-size:22px;font-weight:800}
 .hari{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;font-size:11px;font-weight:800;color:var(--muted);margin-bottom:4px}
 .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
-.tgl{aspect-ratio:1;border:2px solid transparent;border-radius:50%;background:transparent;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.tgl{aspect-ratio:1;border:2px solid transparent;border-radius:12px;background:transparent;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;position:relative;overflow:hidden;transition:transform .15s}
+.tgl:active{transform:scale(.92)}
+.tgl .no{position:relative;z-index:1}
+.tgl-foto{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:muncul .4s both}
+.tgl.foto .no{position:absolute;top:2px;left:3px;min-width:16px;height:16px;padding:0 3px;border-radius:8px;background:var(--tinta);color:var(--kuning);font-size:10px;font-weight:800;line-height:16px;text-align:center}
 .tgl:hover{background:var(--soft)}
 .tgl.ada{background:var(--tinta);color:var(--kuning);font-weight:800}
 .tgl.hariini{border-color:var(--emas)}
@@ -63,6 +67,38 @@ mark{background:var(--kuning);color:var(--tinta);border-radius:3px;padding:0 2px
 .pesan{font-weight:700;color:#8a2b00}
 .tengah{max-width:380px;margin:12vh auto 0}
 .kosong-teks{color:var(--muted)}
+/* tombol ikon, menu, popup, animasi */
+.ib{width:42px;height:42px;border:2px solid var(--tinta);border-radius:14px;background:var(--krem);display:inline-flex;align-items:center;justify-content:center;font-size:22px;cursor:pointer;padding:0}
+.ib:hover{background:var(--soft)}
+.ov{position:fixed;inset:0;background:rgba(59,47,0,.5);opacity:0;pointer-events:none;transition:opacity .3s;z-index:20}
+.ov.on{opacity:1;pointer-events:auto}
+.side{position:fixed;top:0;right:0;bottom:0;width:min(280px,82vw);background:var(--krem);border-left:2px solid var(--tinta);z-index:21;transform:translateX(105%);transition:transform .38s cubic-bezier(.2,.8,.2,1);padding:76px 10px 20px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.side.on{transform:none}
+.mi{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:0 14px;border:0;border-radius:14px;background:transparent;font-weight:800;font-size:15px;text-align:left;cursor:pointer;opacity:0;transform:translateX(26px);transition:opacity .3s,transform .35s,background .15s}
+.side.on .mi{opacity:1;transform:none}
+.mi:hover{background:var(--soft)}
+.mi i{font-size:22px}
+.garis{height:2px;background:var(--soft);margin:8px 10px}
+.pop{position:fixed;left:50%;top:max(72px,9vh);width:min(420px,calc(100vw - 28px));max-height:calc(100vh - 100px);overflow:auto;transform:translateX(-50%) scale(.86) translateY(24px);opacity:0;pointer-events:none;background:var(--krem);border:2px solid var(--tinta);border-radius:22px;padding:16px;z-index:22;transition:transform .4s cubic-bezier(.3,1.4,.5,1),opacity .25s}
+.pop.on{transform:translateX(-50%);opacity:1;pointer-events:auto}
+.pop-kepala{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.pop-kepala h2{font-size:20px;font-weight:800}
+.pop-kepala .ib{width:36px;height:36px;font-size:18px;border-radius:12px}
+.halaman>*{animation:naik .5s cubic-bezier(.2,.8,.2,1) both}
+.halaman>*:nth-child(2){animation-delay:.07s}.halaman>*:nth-child(3){animation-delay:.14s}.halaman>*:nth-child(4){animation-delay:.21s}.halaman>*:nth-child(n+5){animation-delay:.28s}
+.halaman .hasil>*,.halaman .card.kolom>*,.halaman .chips>*{animation:naik .45s cubic-bezier(.2,.8,.2,1) both}
+.halaman .hasil>*:nth-child(1),.halaman .card.kolom>*:nth-child(1){animation-delay:.12s}
+.halaman .hasil>*:nth-child(2),.halaman .card.kolom>*:nth-child(2){animation-delay:.18s}
+.halaman .hasil>*:nth-child(3),.halaman .card.kolom>*:nth-child(3){animation-delay:.24s}
+.halaman .hasil>*:nth-child(4),.halaman .card.kolom>*:nth-child(4){animation-delay:.3s}
+.halaman .hasil>*:nth-child(n+5),.halaman .card.kolom>*:nth-child(n+5){animation-delay:.36s}
+.halaman.tanpa-anim *{animation:none!important}
+@keyframes naik{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes muncul{from{opacity:0}to{opacity:1}}
+.baris-chip{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.item.saran{align-items:flex-start}
+.item.saran i{font-size:20px;margin-top:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (max-width:640px){.judul-besar{font-size:24px}.topbar h1{font-size:26px}}
 .catatan-kecil{font-size:13px;color:var(--muted)}
 .progres{font-size:13px;font-weight:700}
@@ -71,3 +107,6 @@ mark{background:var(--kuning);color:var(--tinta);border-radius:3px;padding:0 2px
 .baris-media input{flex:2 1 180px;min-width:0}
 .tombol-video{aspect-ratio:1;width:100%;border:2px solid var(--tinta);border-radius:12px;background:var(--tinta);color:var(--kuning);font-weight:800;cursor:pointer}
 .placeholder{width:100%;aspect-ratio:1;border-radius:12px;border:2px solid var(--tinta);background:var(--soft)}
+.halaman .kolom>*,.halaman .baris>*{animation:naik .5s cubic-bezier(.2,.8,.2,1) both}
+.halaman .kolom>*:nth-child(2),.halaman .baris>*:nth-child(2){animation-delay:.08s}
+.halaman .kolom>*:nth-child(3){animation-delay:.16s}.halaman .kolom>*:nth-child(4){animation-delay:.24s}.halaman .kolom>*:nth-child(n+5){animation-delay:.3s}

@@ -1,6 +1,6 @@
 {
-  "name": "Kenangan kita",
-  "short_name": "Kenangan",
+  "name": "Catatan Harian",
+  "short_name": "Catatan",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
