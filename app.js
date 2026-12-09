@@ -1,0 +1,494 @@
+(() => {
+  'use strict';
+
+  // ---------- util ----------
+  const root = document.getElementById('app');
+  const $ = (s) => document.querySelector(s);
+  const el = (tag, attrs, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v == null || v === false) continue;
+      if (k === 'class') e.className = v;
+      else if (k === 'style') e.style.cssText = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else if (k === 'value') e.value = v;
+      else e.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of kids.flat()) {
+      if (c == null || c === false) continue;
+      e.append(c.nodeType ? c : document.createTextNode(String(c)));
+    }
+    return e;
+  };
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const parseIso = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  const fmtLong = (s) => { const d = parseIso(s); return `${HARI[d.getDay()]}, ${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()}`; };
+  const MOODS = ['senang', 'santai', 'seru', 'baper', 'capek'];
+  const VIDEO_EXT = ['mp4', 'mov', 'webm', 'm4v'];
+
+  const state = { month: new Date(), selected: iso(new Date()), query: '', scope: 'all', entries: [], syncing: false };
+  state.month.setDate(1);
+
+  const byId = (id) => state.entries.find((e) => e.id === id);
+  const upsert = (entry) => {
+    const i = state.entries.findIndex((e) => e.id === entry.id);
+    if (i >= 0) state.entries[i] = entry; else state.entries.push(entry);
+  };
+
+  const highlight = (text) => {
+    const out = []; let on = false;
+    for (const part of String(text).split(/(\u0001|\u0002)/)) {
+      if (part === '\u0001') on = true;
+      else if (part === '\u0002') on = false;
+      else if (part) out.push(on ? el('mark', {}, part) : part);
+    }
+    return out;
+  };
+  const stars = (n) => el('span', { 'aria-label': `Rating ${n} dari 5`, role: 'img' }, '★'.repeat(n), el('span', { style: 'opacity:.25' }, '★'.repeat(5 - n)));
+
+  // ---------- pencarian (di browser) ----------
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const WORD = /[\p{L}\p{N}]+/gu;
+  const FIELDS = { all: ['judul', 'lokasi', 'catatan_tempat', 'bahas', 'fun_fact', 'tags'], lokasi: ['lokasi'], tag: ['tags'] };
+
+  function fieldText(entry, f) { return f === 'tags' ? (entry.tags || []).join(' ') : String(entry[f] || ''); }
+
+  function searchEntries(query, scope) {
+    const tokens = (norm(query).match(WORD) || []).slice(0, 8);
+    if (!tokens.length) return [];
+    const fields = FIELDS[scope] || FIELDS.all;
+    const results = [];
+    for (const e of state.entries) {
+      const words = new Set();
+      for (const f of fields) for (const w of norm(fieldText(e, f)).match(WORD) || []) words.add(w);
+      const list = [...words];
+      if (!tokens.every((t) => list.some((w) => w.startsWith(t)))) continue;
+      results.push({ entry: e, snippet: makeSnippet(e, fields, tokens) });
+    }
+    return results.sort((a, b) => b.entry.tanggal.localeCompare(a.entry.tanggal));
+  }
+
+  function markWords(text, tokens) {
+    // Normalisasi menjaga panjang kalau tidak ada diakritik; kalau berbeda, tampilkan tanpa sorotan.
+    const n = norm(text);
+    if (n.length !== text.length) return text;
+    const marks = [];
+    for (const m of n.matchAll(WORD)) if (tokens.some((t) => m[0].startsWith(t))) marks.push([m.index, m.index + m[0].length]);
+    if (!marks.length) return null;
+    const start = Math.max(0, marks[0][0] - 40);
+    const end = Math.min(text.length, marks[0][1] + 70);
+    let out = start > 0 ? '…' : '';
+    let pos = start;
+    for (const [a, b] of marks) {
+      if (b <= start || a >= end) continue;
+      out += text.slice(pos, Math.max(a, start)) + '\u0001' + text.slice(Math.max(a, start), Math.min(b, end)) + '\u0002';
+      pos = Math.min(b, end);
+    }
+    return out + text.slice(pos, end) + (end < text.length ? '…' : '');
+  }
+
+  function makeSnippet(entry, fields, tokens) {
+    for (const f of fields) {
+      const out = markWords(fieldText(entry, f), tokens);
+      if (out) return out;
+    }
+    return fieldText(entry, fields[0]).slice(0, 100);
+  }
+
+  // ---------- kerangka ----------
+  function shell(content) {
+    const input = el('input', { type: 'search', 'aria-label': 'Cari kenangan', placeholder: 'Cari topik atau tempat', value: state.query });
+    const form = el('form', { class: 'cari', onsubmit: (e) => { e.preventDefault(); state.query = input.value.trim(); if (state.query) showSearch(); } }, input);
+    root.replaceChildren(el('div', { class: 'wrap' },
+      el('div', { class: 'topbar' },
+        el('h1', { onclick: showCalendar, role: 'button', tabindex: '0', onkeydown: (e) => { if (e.key === 'Enter') showCalendar(); } }, 'Album kita'),
+        form,
+        el('div', { class: 'nav' },
+          el('button', { class: 'btn kecil', onclick: showCalendar }, 'Kalender'),
+          el('button', { class: 'btn kecil', onclick: showFunFacts }, 'Fun fact'),
+          el('button', { class: 'btn kecil', id: 'segarkan', onclick: () => sync(true) }, state.syncing ? 'Menyinkron…' : 'Segarkan'),
+          el('button', { class: 'btn kecil', onclick: async () => { if (confirm('Keluar dari Google Drive di HP ini? Data di Drive tetap aman.')) { await Drive.signOut(); state.entries = []; showStart(); } } }, 'Keluar'))),
+      content));
+  }
+
+  function showError(err) {
+    if (err instanceof Drive.AuthError) { showStart(err.message); return true; }
+    return false;
+  }
+
+  // ---------- mulai / sambungkan ----------
+  function showStart(message) {
+    if (!Drive.isConfigured()) {
+      root.replaceChildren(el('div', { class: 'wrap tengah' },
+        el('h1', { style: 'font-size:34px;font-weight:800' }, 'Album kita'),
+        el('div', { class: 'card' }, el('p', { style: 'margin:0' }, 'Aplikasi belum disambungkan ke Google. Isi Client ID di berkas config.js, caranya ada di PANDUAN.md (langkah 2).'))));
+      return;
+    }
+    const msg = el('div', { class: 'pesan', role: 'alert' }, message || '');
+    const btn = el('button', { class: 'btn utama', onclick: async () => {
+      msg.textContent = '';
+      try { await Drive.connect(); await boot(); } catch (x) { msg.textContent = x.message; }
+    } }, Drive.wasConnected() ? 'Sambungkan lagi' : 'Sambungkan Google Drive');
+    root.replaceChildren(el('div', { class: 'wrap tengah' },
+      el('h1', { style: 'font-size:34px;font-weight:800' }, 'Album kita'),
+      el('div', { class: 'card form' },
+        el('p', { style: 'margin:0' }, 'Catatan, foto, dan videomu disimpan di folder "Kenangan kita" di Google Drive-mu sendiri.'),
+        msg, btn)));
+  }
+
+  async function boot() {
+    state.entries = await Drive.cachedEntries();
+    showCalendar();
+    sync(false);
+  }
+
+  async function sync(manual) {
+    if (state.syncing) return;
+    state.syncing = true;
+    const btn = $('#segarkan'); if (btn) btn.textContent = 'Menyinkron…';
+    try {
+      state.entries = await Drive.syncEntries();
+      if (!$('form.form')) rerender();  // jangan ganggu form yang sedang diisi
+    } catch (x) {
+      if (x instanceof Drive.AuthError) {
+        if (state.entries.length) banner(x.message); else showStart(x.message);
+      } else if (manual) alert('Gagal menyinkron: ' + x.message);
+    } finally {
+      state.syncing = false;
+      const b = $('#segarkan'); if (b) b.textContent = 'Segarkan';
+    }
+  }
+
+  function banner(message) {
+    const wrap = $('.wrap');
+    if (!wrap || $('#banner')) return;
+    const box = el('div', { class: 'gelap', id: 'banner', role: 'alert', style: 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between' },
+      el('span', {}, message + ' Catatan yang tersimpan di HP ini tetap bisa dibaca.'),
+      el('button', { class: 'btn kecil', onclick: async () => {
+        try { await Drive.connect(); box.remove(); sync(true); } catch (x) { box.firstChild.textContent = x.message; }
+      } }, 'Sambungkan lagi'));
+    wrap.prepend(box);
+  }
+
+  let current = showCalendar;
+  const rerender = () => current();
+
+  // ---------- kalender ----------
+  function entryItem(e) {
+    const cover = (e.media || []).find((m) => m.kind === 'foto');
+    const thumb = el('div', { class: 'thumb' });
+    if (cover) loadImage(cover.id).then((url) => { if (url && thumb.isConnected) thumb.replaceWith(el('img', { class: 'thumb', src: url, alt: '' })); });
+    return el('button', { class: 'item', onclick: () => showDetail(e.id) }, thumb,
+      el('div', {},
+        el('div', { class: 'judul' }, e.judul),
+        el('div', { class: 'sub' }, [e.lokasi, e.rating ? '★'.repeat(e.rating) : '', e.mood].filter(Boolean).join(' · '))));
+  }
+
+  function showCalendar() {
+    current = showCalendar;
+    const y = state.month.getFullYear(), m = state.month.getMonth();
+    const ym = `${y}-${pad(m + 1)}`;
+    const byDate = {};
+    for (const e of state.entries) if (e.tanggal.startsWith(ym + '-')) (byDate[e.tanggal] ||= []).push(e);
+
+    const today = iso(new Date());
+    const offset = (new Date(y, m, 1).getDay() + 6) % 7;
+    const total = new Date(y, m + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < offset; i++) cells.push(el('div', { class: 'tgl kosong' }));
+    for (let d = 1; d <= total; d++) {
+      const key = `${ym}-${pad(d)}`;
+      const cls = ['tgl', byDate[key] ? 'ada' : '', key === today ? 'hariini' : '', key === state.selected ? 'dipilih' : ''].join(' ');
+      cells.push(el('button', { class: cls, 'aria-label': fmtLong(key) + (byDate[key] ? ', ada catatan' : ''), onclick: () => { state.selected = key; showCalendar(); } }, d));
+    }
+    const geser = (n) => { state.month = new Date(y, m + n, 1); showCalendar(); };
+    const kiri = el('div', { class: 'card', style: 'flex:1 1 320px' },
+      el('div', { class: 'hdr-bulan' },
+        el('button', { class: 'btn kecil', 'aria-label': 'Bulan sebelumnya', onclick: () => geser(-1) }, '‹'),
+        el('h2', {}, `${BULAN[m]} ${y}`),
+        el('button', { class: 'btn kecil', 'aria-label': 'Bulan berikutnya', onclick: () => geser(1) }, '›')),
+      el('div', { class: 'hari' }, ['S', 'S', 'R', 'K', 'J', 'S', 'M'].map((h) => el('span', {}, h))),
+      el('div', { class: 'grid' }, cells),
+      el('p', { class: 'label', style: 'margin:12px 0 0' }, 'Tanggal berwarna gelap punya catatan.'));
+
+    const dayEntries = byDate[state.selected] || [];
+    const lalu = state.entries.filter((e) => e.tanggal.slice(5) === state.selected.slice(5) && e.tanggal < state.selected)
+      .sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+    const kanan = el('div', { class: 'kolom', style: 'flex:2 1 420px' },
+      el('div', { class: 'card' },
+        el('div', { class: 'label' }, fmtLong(state.selected)),
+        dayEntries.length
+          ? el('div', { class: 'hasil', style: 'margin-top:10px' }, dayEntries.map(entryItem))
+          : el('p', { class: 'kosong-teks' }, state.syncing && !state.entries.length ? 'Memuat catatan…' : 'Belum ada catatan di tanggal ini.'),
+        el('div', { style: 'margin-top:14px' }, el('button', { class: 'btn utama', onclick: () => showForm(null, state.selected) }, 'Catatan baru'))),
+      el('div', { class: 'gelap' },
+        el('div', { class: 'label' }, 'Pada tanggal ini di tahun-tahun lalu'),
+        lalu.length
+          ? lalu.map((e) => el('div', { style: 'margin-top:6px' }, el('a', { href: '#', style: 'color:#FFF1B3;font-weight:800', onclick: (ev) => { ev.preventDefault(); showDetail(e.id); } }, `${e.tanggal.slice(0, 4)}: ${e.judul}`)))
+          : el('div', {}, 'Belum ada catatan. Ini bakal jadi awal yang bagus.')));
+    shell(el('div', { class: 'baris' }, kiri, kanan));
+  }
+
+  // ---------- media ----------
+  const urlCache = new Map();
+  async function loadImage(id) {
+    if (urlCache.has(id)) return urlCache.get(id);
+    try {
+      const url = URL.createObjectURL(await Drive.mediaBlob(id));
+      urlCache.set(id, url);
+      return url;
+    } catch (x) { showError(x); return null; }
+  }
+
+  function mediaFigure(m) {
+    const fig = el('figure', {});
+    if (m.kind === 'video') {
+      const btn = el('button', { class: 'tombol-video', onclick: async () => {
+        btn.textContent = 'Memuat video…'; btn.disabled = true;
+        try {
+          const url = URL.createObjectURL(await Drive.mediaBlob(m.id, { cache: false }));
+          const v = el('video', { src: url, controls: true, playsinline: true, autoplay: true });
+          btn.replaceWith(v);
+        } catch (x) { btn.disabled = false; btn.textContent = 'Putar video'; if (!showError(x)) alert('Video gagal dimuat: ' + x.message); }
+      } }, 'Putar video');
+      fig.append(btn);
+    } else {
+      const ph = el('div', { class: 'placeholder' });
+      fig.append(ph);
+      loadImage(m.id).then((url) => {
+        if (!url || !ph.isConnected) return;
+        ph.replaceWith(el('a', { href: url, target: '_blank', rel: 'noopener' }, el('img', { src: url, alt: m.caption || 'Foto' })));
+      });
+    }
+    if (m.caption) fig.append(el('figcaption', {}, m.caption));
+    return fig;
+  }
+
+  function miniMap(box, lat, lng) {
+    if (!window.L) { box.textContent = 'Peta tidak termuat.'; return; }
+    setTimeout(() => {
+      const map = L.map(box, { zoomControl: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, touchZoom: false, attributionControl: false }).setView([lat, lng], 15);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+      L.marker([lat, lng]).addTo(map);
+    }, 0);
+  }
+
+  // ---------- detail ----------
+  function showDetail(id) {
+    const e = byId(id);
+    current = () => showDetail(id);
+    if (!e) return showCalendar();
+    const bahas = String(e.bahas || '').split('\n').map((s) => s.trim()).filter(Boolean);
+    const peta = (e.lat != null && e.lng != null) ? el('div', { class: 'peta', role: 'img', 'aria-label': 'Peta lokasi' }) : null;
+    const kembali = () => { const d = parseIso(e.tanggal); state.selected = e.tanggal; state.month = new Date(d.getFullYear(), d.getMonth(), 1); showCalendar(); };
+
+    shell(el('div', { class: 'kolom' },
+      el('div', {}, el('button', { class: 'btn kecil', onclick: kembali }, '‹ Kembali')),
+      el('div', { class: 'card kolom' },
+        el('div', { class: 'label' }, fmtLong(e.tanggal) + (e.mood ? ` · ${e.mood}` : '')),
+        el('h2', { class: 'judul-besar' }, e.judul),
+        e.lokasi && el('div', { class: 'sub' }, e.lokasi),
+        (e.media || []).length > 0 && el('div', { class: 'media' }, e.media.map(mediaFigure)),
+        bahas.length > 0 && el('div', {}, el('h3', { class: 'label' }, 'Yang kami bahas'), el('ul', { style: 'margin:4px 0 0;padding-left:20px' }, bahas.map((b) => el('li', {}, b)))),
+        (e.tags || []).length > 0 && el('div', { class: 'chips' }, e.tags.map((t) => el('button', { class: 'chip', style: 'border:0;cursor:pointer', onclick: () => { state.query = t; state.scope = 'tag'; showSearch(); } }, '#' + t)))),
+      (e.lokasi || e.rating || e.catatan_tempat || peta) && el('div', { class: 'card', style: 'display:flex;flex-wrap:wrap;gap:16px' },
+        peta,
+        el('div', { style: 'flex:1 1 220px;min-width:0' },
+          el('div', { class: 'label' }, 'Tempat'),
+          el('h3', { style: 'font-size:18px;font-weight:800' }, e.lokasi || 'Tanpa nama tempat'),
+          e.rating && el('div', { style: 'font-size:20px' }, stars(e.rating)),
+          e.catatan_tempat && el('p', { style: 'margin:6px 0 0;white-space:pre-wrap' }, e.catatan_tempat))),
+      e.fun_fact && el('div', { class: 'card putus' }, el('div', { class: 'label' }, 'Fun fact tentang dia'), el('p', { style: 'margin:6px 0 0;font-weight:600;font-size:17px;white-space:pre-wrap' }, e.fun_fact)),
+      el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' },
+        el('button', { class: 'btn', onclick: () => showForm(e) }, 'Ubah'),
+        el('button', { class: 'btn bahaya', onclick: async (ev) => {
+          if (!confirm('Hapus catatan ini beserta foto dan videonya? Filenya masuk Sampah di Google Drive.')) return;
+          ev.target.disabled = true;
+          try { await Drive.deleteEntry(e); state.entries = state.entries.filter((x) => x.id !== e.id); kembali(); }
+          catch (x) { ev.target.disabled = false; if (!showError(x)) alert('Gagal menghapus: ' + x.message); }
+        } }, 'Hapus'))));
+    if (peta) miniMap(peta, e.lat, e.lng);
+  }
+
+  // ---------- form ----------
+  // Foto dikecilkan dulu (maks 1600 px) supaya hemat kuota dan penyimpanan Drive.
+  async function prepImage(file) {
+    if (!file.type.startsWith('image/') || file.type === 'image/gif') return { blob: file, name: file.name };
+    try {
+      const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));
+      if (!blob) return { blob: file, name: file.name };
+      return { blob, name: file.name.replace(/\.[^.]+$/, '') + '.jpg' };
+    } catch (_) { return { blob: file, name: file.name }; }
+  }
+
+  const kindOf = (file) => {
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (file.type.startsWith('video/') || VIDEO_EXT.includes(ext)) return 'video';
+    if (file.type.startsWith('image/')) return 'foto';
+    return null;
+  };
+
+  function showForm(entry, date) {
+    current = () => showForm(entry, date);
+    const e = entry || { tanggal: date || iso(new Date()), judul: '', lokasi: '', lat: null, lng: null, rating: null, catatan_tempat: '', bahas: '', fun_fact: '', mood: '', tags: [], media: [] };
+    const f = {};
+    const field = (name, label, attrs = {}, tag = 'input') => {
+      f[name] = el(tag, { id: 'f-' + name, value: Array.isArray(e[name]) ? e[name].join(' ') : (e[name] ?? ''), ...attrs });
+      return el('label', { for: 'f-' + name }, label, f[name]);
+    };
+    let rating = e.rating, lat = e.lat, lng = e.lng;
+    const msg = el('div', { class: 'pesan', role: 'alert' });
+    const progres = el('div', { class: 'progres', role: 'status' });
+    const hasilGeo = el('div', { class: 'hasil' });
+    const infoKoordinat = el('div', { class: 'label' }, lat != null ? 'Lokasi di peta sudah dipilih.' : 'Belum ada titik di peta.');
+
+    const starBox = el('div', { class: 'bintang', role: 'group', 'aria-label': 'Rating tempat' });
+    const drawStars = () => starBox.replaceChildren(...[1, 2, 3, 4, 5].map((n) =>
+      el('button', { type: 'button', class: n <= (rating || 0) ? '' : 'mati', 'aria-label': `${n} bintang`, 'aria-pressed': String(n <= (rating || 0)), onclick: () => { rating = rating === n ? null : n; drawStars(); } }, '★')));
+    drawStars();
+
+    const cariTempat = async () => {
+      const query = f.lokasi.value.trim();
+      if (!query) return;
+      hasilGeo.replaceChildren('Mencari…');
+      try {
+        const res = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&q=' + encodeURIComponent(query), { headers: { Accept: 'application/json' } });
+        const list = await res.json();
+        hasilGeo.replaceChildren(...(list.length ? list.map((p) => el('button', { type: 'button', class: 'item', onclick: () => {
+          lat = parseFloat(p.lat); lng = parseFloat(p.lon);
+          f.lokasi.value = p.display_name.split(',').slice(0, 3).join(',').trim();
+          infoKoordinat.textContent = 'Lokasi di peta sudah dipilih.'; hasilGeo.replaceChildren();
+        } }, p.display_name)) : [el('div', { class: 'kosong-teks' }, 'Tempat tidak ketemu. Coba kata kunci lain.')]));
+      } catch (_) { hasilGeo.replaceChildren(el('div', { class: 'pesan' }, 'Pencarian peta gagal. Kamu tetap bisa simpan tanpa titik peta.')); }
+    };
+
+    // media lama (bisa diberi keterangan atau dihapus) dan media baru
+    const lama = (e.media || []).map((m) => ({ m, hapus: false, cap: el('input', { type: 'text', 'aria-label': 'Keterangan', value: m.caption || '', maxlength: '200', placeholder: 'Keterangan' }) }));
+    const barisLama = el('div', { class: 'hasil' }, lama.map((it) => {
+      const baris = el('div', { class: 'baris-media' }, el('span', {}, it.m.kind === 'video' ? 'Video' : 'Foto'), it.cap,
+        el('button', { type: 'button', class: 'btn kecil bahaya', onclick: (ev) => { it.hapus = !it.hapus; ev.target.textContent = it.hapus ? 'Batal hapus' : 'Hapus'; baris.style.opacity = it.hapus ? '.4' : '1'; } }, 'Hapus'));
+      return baris;
+    }));
+    let baru = [];
+    const barisBaru = el('div', { class: 'hasil' });
+    const files = el('input', { type: 'file', id: 'f-files', multiple: true, accept: 'image/*,video/*', onchange: () => {
+      baru = [...files.files].filter((file) => kindOf(file)).map((file) => ({ file, cap: el('input', { type: 'text', 'aria-label': 'Keterangan ' + file.name, maxlength: '200', placeholder: 'Keterangan' }) }));
+      barisBaru.replaceChildren(...baru.map((it) => el('div', { class: 'baris-media' }, el('span', {}, it.file.name), it.cap)));
+      if (files.files.length > baru.length) msg.textContent = 'Beberapa berkas dilewati karena bukan foto atau video.';
+    } });
+
+    const submit = el('button', { class: 'btn utama', type: 'submit' }, 'Simpan');
+    const form = el('form', { class: 'card form', onsubmit: async (ev) => {
+      ev.preventDefault(); msg.textContent = ''; submit.disabled = true;
+      const uploaded = [];
+      try {
+        if (!f.judul.value.trim()) throw new Error('Judulnya diisi dulu.');
+        for (let i = 0; i < baru.length; i++) {
+          const it = baru[i];
+          const label = `Mengunggah ${i + 1} dari ${baru.length}`;
+          progres.textContent = label + '…';
+          const { blob, name } = await prepImage(it.file);
+          const kind = kindOf(it.file);
+          const ext = (name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
+          const up = await Drive.uploadMedia(blob, `m-${Drive.newId()}.${ext}`, (p) => { progres.textContent = `${label} (${Math.round(p * 100)}%)`; });
+          uploaded.push({ id: up.id, kind, mime: up.mime, name: it.file.name, caption: it.cap.value.trim() });
+        }
+        progres.textContent = 'Menyimpan catatan…';
+        const kept = lama.filter((it) => !it.hapus).map((it) => ({ ...it.m, caption: it.cap.value.trim() }));
+        const data = {
+          id: entry ? entry.id : undefined, created: entry ? entry.created : undefined,
+          tanggal: f.tanggal.value, judul: f.judul.value.trim(), lokasi: f.lokasi.value.trim(), lat, lng, rating,
+          catatan_tempat: f.catatan_tempat.value.trim(), bahas: f.bahas.value.trim(), fun_fact: f.fun_fact.value.trim(),
+          mood: f.mood.value,
+          tags: [...new Set(f.tags.value.split(/[\s,]+/).map((t) => t.replace(/^#/, '').toLowerCase().replace(/[^\p{L}\p{N}_-]/gu, '')).filter(Boolean))].slice(0, 20),
+          media: [...kept, ...uploaded],
+        };
+        const saved = await Drive.saveEntry(data, entry && entry._fileId);
+        upsert(saved);
+        for (const it of lama) if (it.hapus) { try { await Drive.trash(it.m.id); } catch (_) { /* biarkan */ } }
+        state.selected = saved.tanggal;
+        showDetail(saved.id);
+      } catch (x) {
+        for (const u of uploaded) { try { await Drive.trash(u.id); } catch (_) { /* biarkan */ } }
+        submit.disabled = false; progres.textContent = '';
+        if (x instanceof Drive.AuthError) {
+          msg.replaceChildren(x.message + ' ', el('button', { type: 'button', class: 'btn kecil', onclick: async () => {
+            try { await Drive.connect(); msg.textContent = 'Tersambung. Ketuk Simpan lagi.'; } catch (y) { msg.textContent = y.message; }
+          } }, 'Sambungkan lagi'));
+        } else msg.textContent = x.message;
+      }
+    } },
+      el('h2', { class: 'judul-besar' }, entry ? 'Ubah catatan' : 'Catatan baru'),
+      el('div', { class: 'dua' }, field('tanggal', 'Tanggal', { type: 'date', required: true }), field('mood', 'Mood', {}, 'select')),
+      field('judul', 'Judul', { required: true, maxlength: '200', placeholder: 'Ngopi dan jalan sore' }),
+      field('lokasi', 'Tempat', { maxlength: '200', placeholder: 'Nama tempat atau kota' }),
+      el('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, el('button', { type: 'button', class: 'btn kecil', onclick: cariTempat }, 'Cari di peta'), infoKoordinat),
+      hasilGeo,
+      el('div', {}, el('div', { class: 'label' }, 'Rating tempat'), starBox),
+      field('catatan_tempat', 'Catatan tempat', { placeholder: 'Menu yang enak, suasana, balik lagi atau nggak' }, 'textarea'),
+      field('bahas', 'Yang kami bahas (satu baris satu poin)', {}, 'textarea'),
+      field('fun_fact', 'Hal baru yang kutahu tentang dia', { placeholder: 'Fun fact yang baru kamu tahu' }, 'textarea'),
+      field('tags', 'Tag (pisahkan dengan spasi)', { placeholder: 'deeptalk kesukaan' }),
+      lama.length > 0 && el('div', {}, el('div', { class: 'label' }, 'Foto dan video yang sudah ada'), barisLama),
+      el('label', { for: 'f-files' }, 'Tambah foto atau video', files),
+      barisBaru,
+      el('div', { class: 'catatan-kecil' }, 'Foto dikecilkan otomatis. Video diunggah apa adanya, jadi video panjang bisa lama.'),
+      msg, progres,
+      el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, submit,
+        el('button', { class: 'btn', type: 'button', onclick: () => (entry ? showDetail(entry.id) : showCalendar()) }, 'Batal')));
+
+    f.mood.append(el('option', { value: '' }, 'Tanpa mood'), ...MOODS.map((m) => el('option', { value: m }, m)));
+    f.mood.value = e.mood || '';
+    f.tanggal.value = e.tanggal;
+    shell(form);
+  }
+
+  // ---------- cari ----------
+  function showSearch() {
+    current = showSearch;
+    const scopes = [['all', 'Semua'], ['lokasi', 'Tempat'], ['tag', 'Tag']];
+    const results = searchEntries(state.query, state.scope);
+    shell(el('div', { class: 'kolom' },
+      el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;align-items:center' },
+        el('h2', { style: 'font-size:22px;font-weight:800' }, `Hasil untuk "${state.query}"`),
+        scopes.map(([key, label]) => el('button', { class: 'btn kecil', 'aria-pressed': String(state.scope === key), onclick: () => { state.scope = key; showSearch(); } }, label))),
+      el('div', { class: 'hasil' }, results.length
+        ? [el('div', { class: 'label' }, `${results.length} hasil ditemukan`), ...results.map(({ entry: r, snippet }) => el('button', { class: 'item', onclick: () => showDetail(r.id), style: 'align-items:flex-start' },
+          el('div', {},
+            el('div', { class: 'judul' }, r.judul, el('span', { class: 'sub' }, ` · ${fmtLong(r.tanggal)}`)),
+            r.lokasi && el('div', { class: 'sub' }, r.lokasi),
+            el('div', {}, highlight(snippet)))))]
+        : [el('div', { class: 'kosong-teks' }, 'Belum ada yang cocok. Coba kata lain.')])));
+  }
+
+  // ---------- fun fact ----------
+  function showFunFacts() {
+    current = showFunFacts;
+    const list = state.entries.filter((e) => e.fun_fact).sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+    shell(el('div', { class: 'kolom' },
+      el('h2', { style: 'font-size:22px;font-weight:800' }, 'Fun fact tentang dia'),
+      el('div', { class: 'hasil' }, list.length
+        ? list.map((x) => el('button', { class: 'card putus', style: 'text-align:left;cursor:pointer', onclick: () => showDetail(x.id) },
+          el('div', { class: 'label' }, `${fmtLong(x.tanggal)} · ${x.judul}`),
+          el('p', { style: 'margin:6px 0 0;font-weight:600;white-space:pre-wrap' }, x.fun_fact)))
+        : [el('div', { class: 'kosong-teks' }, 'Belum ada fun fact. Isi kolom "Hal baru yang kutahu tentang dia" di catatan.')])));
+  }
+
+  // ---------- mulai ----------
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* tidak wajib */ });
+  }
+
+  if (!Drive.isConfigured()) showStart();
+  else if (Drive.wasConnected()) boot().catch((x) => { if (!showError(x)) showStart(x.message); });
+  else showStart();
+})();
